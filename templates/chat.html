@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chatroom - {{ room|title }}</title>
+    <style>
+        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background-color: #2b2b2b; font-size: 13px; }
+        #app-container { width: 100%; max-width: 800px; height: 100vh; max-height: 90vh; background: #f4f4f9; display: flex; flex-direction: column; box-shadow: 0 4px 20px rgba(0,0,0,0.3); border-radius: 12px; overflow: hidden; }
+        header { background: #333; color: white; padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; }
+        header h2 { margin: 0; font-size: 16px; display: inline-block; }
+        .stats { font-size: 12px; background: rgba(255,255,255,0.2); padding: 3px 8px; border-radius: 4px; }
+        #chat-window { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+        .message { padding: 8px 12px; border-radius: 8px; max-width: 70%; line-height: 1.4; word-wrap: break-word; font-size: 13px; }
+        .message.self { background-color: #007bff; color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
+        .message.other { background-color: #e9ecef; color: #333; align-self: flex-start; border-bottom-left-radius: 2px; }
+        .message.bot { background-color: #d4edda; color: #155724; align-self: flex-start; border-bottom-left-radius: 2px; border: 1px solid #c3e6cb; }
+        .message img { max-width: 100%; border-radius: 4px; margin-top: 5px; display: block; border: 1px solid rgba(0,0,0,0.1); }
+        .message a { color: inherit; font-weight: bold; text-decoration: underline; }
+        .author { font-weight: bold; margin-bottom: 3px; font-size: 0.85em; opacity: 0.8; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .message.self .author { flex-direction: row-reverse; text-align: right; }
+        #input-area { display: flex; padding: 10px; background: white; border-top: 1px solid #ddd; align-items: center; }
+        #msg-input { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; }
+        #msg-input:focus { outline: none; border-color: #007bff; }
+        
+        #upload-btn { 
+            padding: 8px; margin-right: 8px; border: 1px solid #ccc; background-color: #f8f9fa; color: #333; 
+            border-radius: 4px; cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center;
+        }
+        #upload-btn:hover { background-color: #e2e6ea; }
+
+        #send-btn { padding: 8px 16px; margin-left: 8px; border: none; background-color: #28a745; color: white; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; }
+        #send-btn:disabled, #upload-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .back-link { color: white; text-decoration: none; font-size: 12px; margin-right: 15px; border: 1px solid white; padding: 4px 8px; border-radius: 4px; display: inline-block; }
+        .back-link:hover { background: rgba(255,255,255,0.2); }
+        .delete-btn { background: #dc3545; color: white; border: none; padding: 2px 6px; font-size: 10px; border-radius: 3px; cursor: pointer; display: inline-block; white-space: nowrap; height: fit-content; }
+        .delete-btn:hover { background: #c82333; }
+        .clear-btn { background: #dc3545; color: white; border: none; padding: 5px 10px; font-size: 12px; border-radius: 4px; cursor: pointer; margin-left: 15px; }
+        .clear-btn:hover { background: #c82333; }
+        
+        .file-attachment { display: flex; align-items: center; background: rgba(0, 0, 0, 0.05); border-radius: 8px; padding: 10px; gap: 12px; margin-top: 5px; text-decoration: none; color: inherit; width: fit-content; min-width: 250px; border: 1px solid rgba(0,0,0,0.1); }
+        .message.self .file-attachment { background: rgba(255, 255, 255, 0.15); border-color: rgba(255,255,255,0.2); }
+        .file-attachment:hover { background: rgba(0, 0, 0, 0.1); }
+        .file-icon { width: 44px; height: 44px; background: #3498db; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .file-icon svg { width: 22px; height: 22px; fill: white; }
+        .file-details { display: flex; flex-direction: column; text-align: left; }
+        .file-name { font-size: 13px; font-weight: bold; color: inherit; }
+        .file-size { font-size: 12px; opacity: 0.8; margin-top: 3px; }
+    </style>
+</head>
+<body>
+    <div id="app-container">
+        <header>
+        <div>
+            <a href="/" class="back-link">&larr; Leave</a>
+            <h2>{{ room|title }} Room</h2>
+            <button class="clear-btn" onclick="clearChat()">Clear Chat</button>
+        </div>
+        <div class="stats"><span id="active-count">1</span> Active Users</div>
+    </header>
+    <div id="chat-window">
+        <!-- Messages will be injected by JavaScript -->
+    </div>
+    <div id="input-area">
+        <input type="file" id="file-input" style="display: none;" />
+        <button id="upload-btn" title="Send a file" {% if room == 'bot' %}style="display:none;"{% endif %}>Upload File</button>
+        <input type="text" id="msg-input" placeholder="Type your message..." autocomplete="off" />
+        <button id="send-btn">Send</button>
+    </div>
+    </div>
+
+    <script>
+        const chatWindow = document.getElementById('chat-window');
+        const msgInput = document.getElementById('msg-input');
+        const sendBtn = document.getElementById('send-btn');
+        const uploadBtn = document.getElementById('upload-btn');
+        const fileInput = document.getElementById('file-input');
+        const activeCountElem = document.getElementById('active-count');
+        
+        const username = {{ username|tojson }};
+        const roomName = {{ room|tojson }};
+        let lastMsgId = 0;
+
+        function appendMessage(id, role, msgUsername, content) {
+            if (id <= lastMsgId) return;
+            lastMsgId = Math.max(lastMsgId, id);
+
+            const msgDiv = document.createElement('div');
+            
+            if (role === 'bot') {
+                msgDiv.className = 'message bot';
+            } else if (msgUsername === username) {
+                msgDiv.className = 'message self';
+            } else {
+                msgDiv.className = 'message other';
+            }
+            
+            const authorDiv = document.createElement('div');
+            authorDiv.className = 'author';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = msgUsername;
+            authorDiv.appendChild(nameSpan);
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'delete-btn';
+            deleteBtn.textContent = 'Del';
+            deleteBtn.title = 'Delete Message';
+            deleteBtn.onclick = async function() {
+                if(confirm("Delete this message?")) {
+                    try {
+                        const res = await fetch('/delete', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ id: id })
+                        });
+                        if (res.ok) {
+                            msgDiv.remove();
+                        }
+                    } catch (e) {
+                        console.error("Delete failed", e);
+                    }
+                }
+            };
+            authorDiv.appendChild(deleteBtn);
+            msgDiv.appendChild(authorDiv);
+            
+            const contentDiv = document.createElement('div');
+            
+            // Check if it's a file share token
+            if (content.startsWith("FILE_SHARE|")) {
+                const parts = content.split('|');
+                const fileUrl = parts[1];
+                const fileName = parts[2] || "download";
+                const fileSize = parts[3] || "";
+                const compInfo = parts[4] || "";
+                const ext = fileUrl.split('.').pop().toLowerCase();
+                
+                if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) {
+                    const fileContainer = document.createElement('div');
+                    fileContainer.style.display = 'flex';
+                    fileContainer.style.alignItems = 'center';
+                    fileContainer.style.gap = '15px';
+                    fileContainer.style.marginTop = '5px';
+                    
+                    const img = document.createElement('img');
+                    img.src = fileUrl;
+                    img.alt = fileName;
+                    img.style.maxWidth = '100px';
+                    img.style.maxHeight = '100px';
+                    img.style.objectFit = 'cover';
+                    img.style.borderRadius = '4px';
+                    img.style.border = '1px solid rgba(0,0,0,0.1)';
+                    img.onload = () => { chatWindow.scrollTop = chatWindow.scrollHeight; };
+                    
+                    const textContainer = document.createElement('div');
+                    textContainer.style.display = 'flex';
+                    textContainer.style.flexDirection = 'column';
+                    
+                    const nameLabel = document.createElement('span');
+                    nameLabel.textContent = fileName;
+                    nameLabel.style.fontWeight = 'bold';
+                    nameLabel.style.wordBreak = 'break-word';
+                    
+                    const sizeLabel = document.createElement('span');
+                    sizeLabel.textContent = fileSize;
+                    sizeLabel.style.fontSize = '11px';
+                    sizeLabel.style.color = '#888';
+                    
+                    textContainer.appendChild(nameLabel);
+                    if (fileSize) textContainer.appendChild(sizeLabel);
+                    
+                    if (compInfo) {
+                        const compLabel = document.createElement('span');
+                        compLabel.textContent = compInfo;
+                        compLabel.style.fontSize = '11px';
+                        compLabel.style.color = '#28a745';
+                        compLabel.style.fontWeight = 'bold';
+                        textContainer.appendChild(compLabel);
+                    }
+                    
+                    const link = document.createElement('a');
+                    link.href = fileUrl;
+                    link.download = fileName;
+                    link.textContent = 'Save Image';
+                    link.style.marginTop = '5px';
+                    
+                    textContainer.appendChild(nameLabel);
+                    textContainer.appendChild(link);
+                    fileContainer.appendChild(img);
+                    fileContainer.appendChild(textContainer);
+                    
+                    contentDiv.appendChild(fileContainer);
+                } else {
+                    const fileLink = document.createElement('a');
+                    fileLink.href = fileUrl;
+                    fileLink.className = 'file-attachment';
+                    fileLink.target = '_blank';
+                    fileLink.download = fileName;
+
+                    const iconDiv = document.createElement('div');
+                    iconDiv.className = 'file-icon';
+                    iconDiv.innerHTML = '<svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>';
+                    
+                    const detailsDiv = document.createElement('div');
+                    detailsDiv.className = 'file-details';
+                    
+                    const nameDiv = document.createElement('div');
+                    nameDiv.className = 'file-name';
+                    nameDiv.textContent = fileName;
+                    
+                    const sizeDiv = document.createElement('div');
+                    sizeDiv.className = 'file-size';
+                    sizeDiv.textContent = fileSize;
+                    if (compInfo) {
+                        sizeDiv.textContent += " • " + compInfo;
+                    }
+                    
+                    detailsDiv.appendChild(nameDiv);
+                    if (fileSize) detailsDiv.appendChild(sizeDiv);
+                    
+                    fileLink.appendChild(iconDiv);
+                    fileLink.appendChild(detailsDiv);
+                    
+                    contentDiv.appendChild(fileLink);
+                }
+            } else {
+                contentDiv.textContent = content;
+            }
+            
+            msgDiv.appendChild(contentDiv);
+            chatWindow.appendChild(msgDiv);
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        async function fetchMessages() {
+            try {
+                const res = await fetch(`/sync?room=${encodeURIComponent(roomName)}&username=${encodeURIComponent(username)}&last_id=${lastMsgId}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    data.messages.forEach(m => {
+                        appendMessage(m.id, m.role, m.username, m.content);
+                    });
+                    activeCountElem.textContent = data.active_count;
+                }
+            } catch (e) {
+                console.error("Sync error:", e);
+            }
+        }
+
+        async function clearChat() {
+            if(confirm("Are you sure you want to clear the entire chat history for this room?")) {
+                try {
+                    const res = await fetch('/clear', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ room: roomName })
+                    });
+                    if (res.ok) {
+                        chatWindow.innerHTML = '';
+                        lastMsgId = 0;
+                    }
+                } catch (e) {
+                    console.error("Clear failed", e);
+                }
+            }
+        }
+
+        setInterval(fetchMessages, 2000);
+        fetchMessages();
+
+        async function sendMessage() {
+            const text = msgInput.value.trim();
+            if (!text) return;
+
+            msgInput.value = '';
+            msgInput.disabled = true;
+            sendBtn.disabled = true;
+
+            try {
+                await fetch('/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text, room: roomName, username: username })
+                });
+                await fetchMessages(); 
+            } catch (err) {
+                console.error(err);
+            } finally {
+                msgInput.disabled = false;
+                sendBtn.disabled = false;
+                msgInput.focus();
+            }
+        }
+
+        sendBtn.addEventListener('click', sendMessage);
+        msgInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // File upload bindings
+        if (uploadBtn) {
+            uploadBtn.addEventListener('click', () => { fileInput.click(); });
+        }
+
+        fileInput.addEventListener('change', async function() {
+            if (!this.files.length) return;
+            const file = this.files[0];
+            
+            if (roomName === 'bot') {
+                alert("File uploads are only allowed in the Normal Chat Room.");
+                this.value = '';
+                return;
+            }
+
+            uploadBtn.disabled = true;
+            msgInput.disabled = true;
+
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('username', username);
+            formData.append('room', roomName);
+
+            try {
+                const res = await fetch('/upload', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (res.ok) {
+                    await fetchMessages();
+                } else {
+                    alert(data.error || 'Upload failed');
+                }
+            } catch (e) {
+                alert("Upload error: " + e.message);
+            } finally {
+                uploadBtn.disabled = false;
+                msgInput.disabled = false;
+                this.value = ''; // reset so we can trigger change on the same file again if needed
+                msgInput.focus();
+            }
+        });
+    </script>
+</body>
+</html>
